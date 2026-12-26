@@ -77,6 +77,9 @@ bool hasHadMoleCowDisease = false
 ; does player have nipple blockers equipped?
 bool hasNippleBlockers = false
 int nippleBlockerCount = 0
+; does the player have a latex outfit equippied
+bool hasLatexOutfit = false
+bool latexOutfitChanged = false
 ; does player have moomilk addiction?
 bool hasMooMilkAddiction = false
 ; does player have popping expert perk?
@@ -208,6 +211,7 @@ Group Properties
 	FormList Property MoleCowMilkTriggers Auto
 	FormList Property MoleCowBalloonTriggers Auto
 	FormList Property NippleBlockers Auto
+	FormList Property LatexOutfits Auto
 	FormList Property AutoAddToPlayerInventory Auto
 	
 	Quest Property MQ102 Auto ; MQ Out of Time
@@ -289,6 +293,13 @@ Event Actor.OnItemEquipped(Actor akSender, Form akBaseObject, ObjectReference ak
 				forceUpdate = true
 			endif
 		endif
+		
+		; if armor is a latex outfit, set the flag
+		if (LatexOutfits.Find(akBaseObject) > -1)
+			; LenARM_Debug.TechnicalNote("Latex outfit equipped")
+			hasLatexOutfit = true
+			latexOutfitChanged = true
+		endif
 
 		; LenARM_Debug.Log("Actor.OnItemEquipped: " + akBaseObject.GetName() + " (" + akBaseObject.GetSlotMask() + ")")
 		Utility.Wait(1.0)
@@ -330,8 +341,14 @@ Event Actor.OnItemUnequipped(Actor akSender, Form akBaseObject, ObjectReference 
 		return
 	EndIf
 
+	; when item is not armor don't do anything
+	if (akBaseObject as Armor == false)
+		return
+	endif
+
+	; If (akBaseObject as Armor)
 	; if armor is a nipple blocker and we have the nippleBlocker flag set, update our counter and potentially unset the flag
-	If (akBaseObject as Armor && hasNippleBlockers && NippleBlockers.Find(akBaseObject) > -1)
+	if (hasNippleBlockers && NippleBlockers.Find(akBaseObject) > -1)
 		nippleBlockerCount -= 1
 		; safety net
 		if (nippleBlockerCount < 0)
@@ -348,9 +365,16 @@ Event Actor.OnItemUnequipped(Actor akSender, Form akBaseObject, ObjectReference 
 			forceUpdate = true
 		endif
 	endif
+	
+	; if armor is a latex outfit, unset the flag
+	if (hasLatexOutfit && LatexOutfits.Find(akBaseObject) > -1)
+		; LenARM_Debug.TechnicalNote("Latex outfit unequipped")
+		hasLatexOutfit = false
+		latexOutfitChanged = true
+	endif
 
 	; when unequipping the Kitana mask check if player has messy popped enough NPCs
-	if (akBaseObject as Armor && akBaseObject == KitanaMask)
+	if (akBaseObject == KitanaMask)
 		; LenARM_Debug.TechnicalNote("main script kitana mask unequipped!")
 		; if not, re-equip the mask
 		if (PlayerRef.HasPerk(PoppingExpertPerk1) == false)
@@ -766,8 +790,14 @@ bool Function UpdateCarriedBalloons()
 
 	; get amount of carried balloons from HeliumBalloon.esp
 	int newCarriedBalloons = (Game.GetFormFromFile(0x027858, "HeliumBalloon.esp") as GlobalVariable).getValueInt()
+	; if carried balloons changed, update our record and return true
 	if (carriedBalloons != newCarriedBalloons) 
 		carriedBalloons = newCarriedBalloons
+		return true
+	; if latex outfit has changed, reset the flag and return true
+	elseif (latexOutfitChanged)
+		; LenARM_Debug.TechnicalNote("Latex outfit changed")
+		latexOutfitChanged = false
 		return true
 	endif
 	
@@ -777,13 +807,10 @@ EndFunction
 float Function CheckCarriedBalloons()
 	if (!hasHadMoleCowDisease)
 		return 0
-	; when player has (or has had) molecow disease check our carried balloons
-	else
-		; each balloon is 5 rads worth of morphs
-		float newBalloons = carriedBalloons * 0.005
-
-		return newBalloons
 	endif
+	; when player has (or has had) molecow disease check our carried balloons
+	; each balloon is 5 rads worth of morphs
+	return carriedBalloons * 0.005
 EndFunction
 
 ; ------------------------
@@ -1166,8 +1193,8 @@ float Function CalculateMorphs(int idxSlider, float morphPercentage, float targe
 		if (hasHadMoleCowDisease)
 			morphBonus += 0.15
 
-			; player also carries balloons
-			if (carriedBalloons > 0)
+			; player also carries balloons or is wearing latex outfit
+			if (carriedBalloons > 0 || hasLatexOutfit)
 				morphBonus += 0.1
 			endif
 		endif
@@ -1297,7 +1324,7 @@ bool Function ShouldPop(int popChance)
 	int nippleBlockersMod = hasNippleBlockers as int
 	; carrying balloons when having molecow disease increase chance of popping (breasts are even more pre-bloated)
 	int balloonsMod = 0
-	if (hasHadMoleCowDisease && carriedBalloons > 0)
+	if (hasHadMoleCowDisease && (carriedBalloons > 0 || hasLatexOutfit))
 		balloonsMod = 1
 	endif
 	; kitana mask equipped increase chance of popping (breasts are already pre-bloated + cursed)
@@ -1596,7 +1623,13 @@ EndFunction
 ; Check the total carried balloons, and apply the matching balloonsPerk to the player
 ; ------------------------
 Function ApplyBalloonsPerk()
-	int currentCount = (carriedBalloons / 10)
+	int balloonCount = carriedBalloons
+	; for balloons perks wearing a latex outfit is equivalent to 5 carried balloons
+	if (hasLatexOutfit)
+		balloonCount += 5
+	endif
+
+	int currentCount = balloonCount / 10
 
 	; when we have less then 10 balloons, clear all existing perks and don't apply a new one
 	if (currentCount < 1)
